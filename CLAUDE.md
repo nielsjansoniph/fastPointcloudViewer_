@@ -16,7 +16,7 @@ cmake --build build/linux -j
   einkompiliert, siehe `src/Paths.h`; überschreibbar mit Umgebungsvariable `FPCV_SHADER_DIR`).
   Shader-Änderungen brauchen keinen Rebuild, nur einen Neustart. Videos landen in `<Projekt>/records/`.
 - Neue `.cpp`-Dateien in `CMakeLists.txt` (`add_executable`) eintragen.
-- Testdaten (exFAT-Laufwerk, nur lesen) in `/mnt/5AED-2AE3/Scans/`:
+- Testdaten (Laufwerk „Daten2“, nur lesen; früher unter `/mnt/5AED-2AE3`) in `/media/niels/Daten2/Scans/`:
   - `Halle1_V3.obj` – 938 000 Punkte mit Farben, lädt in 0,3 s, Standard-Test
   - `scans_hmv2_clean.ply` – 102 Mio. Punkte ohne Farben, 2,9 GB, lädt in ~4 s (eigener PLY-Leser)
   - `Riegl_BMW-Werk_Regensburg_e57_blurred.ply` – 350 Mio. Punkte mit Farben, 5,6 GB, ~12 s,
@@ -27,12 +27,15 @@ cmake --build build/linux -j
   - PCD-Leser gegen PCL prüfen: Testprogramm, das `src/CloudLoader.cpp` mit PCL linkt, Dateien in
     allen drei DATA-Arten per `pcl::io::savePCDFile*` erzeugt und Punkte/Farben sortiert vergleicht
     (Reihenfolge ändert sich durch die Chunks)
+  - SLAM-Ergebnis des Nutzers (Open3D, x/y/z als `double`, Farben, 1,66 Mio., Z oben):
+    `"/home/niels/drone slam/data/slam/20261130_2038_hall_obstacles/run_fastlivo_vox025_pcd/hall_obstacles_fastlivo_2cm.ply"`
+    (Leerzeichen im Pfad: in Anführungszeichen)
   - `jurgensen_merged.ply` (6,8 Mio.) liegt im OneDrive-Ordner `Punktwolken`, von Linux aus
     derzeit nicht erreichbar.
 - Es gibt keine automatisierten Tests. Prüfen = bauen, starten, Konsole auf
   `SHADER_COMPILATION_ERROR` prüfen, Screenshot ansehen:
   ```bash
-  (./build/linux/fpcv /mnt/5AED-2AE3/Scans/Halle1_V3.obj > log.txt 2>&1 &); sleep 7
+  (./build/linux/fpcv /media/niels/Daten2/Scans/Halle1_V3.obj > log.txt 2>&1 &); sleep 7
   WID=$(xwininfo -root -tree | grep "Fast first person" | awk '{print $1}' | head -1)
   import -window "$WID" shot.png; pkill -x fpcv          # NICHT pkill -f (trifft die eigene Shell)
   ```
@@ -110,9 +113,12 @@ cmake --build build/linux -j
 - `<glad/glad.h>` immer vor `<GLFW/glfw3.h>` einbinden; `imgui_impl_opengl3_loader.h` nie einbinden.
 - Bewegungen/Rotationen mit `ImGui::GetIO().DeltaTime` skalieren – das Programm läuft mit ~120–240 FPS.
 - **Laptop mit Intel + NVIDIA (PRIME on-demand)**: OpenGL lief standardmäßig auf der Intel-Grafik
-  (102 Mio. Punkte: 2,4 statt 35 Bilder/s). `preferDedicatedGpu()` in `main.cpp` setzt vor
-  `glfwInit` `__NV_PRIME_RENDER_OFFLOAD`/`__GLX_VENDOR_LIBRARY_NAME`, wenn `/proc/driver/nvidia`
-  existiert; Windows: exportierte `NvOptimusEnablement`/`AmdPowerXpressRequestHighPerformance`.
+  (102 Mio. Punkte: 2,4 statt 35 Bilder/s). `preferDedicatedGpu()` in `main.cpp` prüft mit einem
+  unsichtbaren Fenster den Renderer; nur wenn er nicht NVIDIA ist, aber `/proc/driver/nvidia`
+  existiert, startet sich das Programm per `execv` mit `__NV_PRIME_RENDER_OFFLOAD`/
+  `__GLX_VENDOR_LIBRARY_NAME` neu. **Nie pauschal setzen:** läuft der X-Server selbst auf NVIDIA
+  (Intel-Grafik deaktiviert, Dock mit 3 Monitoren, Stand 2026-12-10), bleibt das Fenster damit
+  komplett schwarz. Windows: exportierte `NvOptimusEnablement`/`AmdPowerXpressRequestHighPerformance`.
   Konsole zeigt `OpenGL renderer: …`; `FPCV_INTEGRATED_GPU=1` schaltet das ab.
 - Kein OpenGL im Lade-Thread; der GPU-Upload passiert in `Viewer::pollLoading` (Hauptthread).
 - Bildrate direkt nach dem Laden großer Wolken ist einige Sekunden lang niedrig – für Messungen abwarten.

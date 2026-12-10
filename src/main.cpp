@@ -1,6 +1,7 @@
 // Fast first person point cloud viewer – entry point: command line, window and ImGui setup, main loop.
 // The viewer itself is in Viewer.cpp.
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <iostream>
 #include <string>
@@ -15,6 +16,10 @@
 
 #include "Viewer.h"
 
+#ifndef _WIN32
+#include <unistd.h>   // execv
+#endif
+
 #ifdef _WIN32
 // Laptops with two GPUs: ask the NVIDIA / AMD driver for the dedicated GPU
 extern "C" {
@@ -23,20 +28,51 @@ __declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
 }
 #endif
 
-// Linux laptops with NVIDIA PRIME render on the integrated GPU unless asked otherwise
-// (102 M points: 2.4 fps on Intel UHD vs. 35 fps on an RTX 4080). Must run before glfwInit,
-// which loads the OpenGL library. Skipped if no NVIDIA driver is loaded, if the user chose
-// a vendor already, or with FPCV_INTEGRATED_GPU=1.
-static void preferDedicatedGpu()
+// Linux laptops with NVIDIA PRIME (on-demand) render on the integrated GPU unless asked
+// otherwise (102 M points: 2.4 fps on Intel UHD vs. 35 fps on an RTX 4080). The request
+// (PRIME render offload) must be set before the OpenGL library is loaded, but it must NOT be
+// set when the X server itself runs on the NVIDIA GPU (integrated GPU disabled, docking
+// station): then the window stays black. So probe first: create a hidden window, look at the
+// renderer, and only if it is not NVIDIA although an NVIDIA driver is loaded, restart this
+// program with the offload variables. Skipped with FPCV_INTEGRATED_GPU=1 or if the user set
+// the variables already. Must be called after glfwInit; may not return (exec).
+static void preferDedicatedGpu(char* argv[])
 {
 #ifndef _WIN32
-    if (std::getenv("FPCV_INTEGRATED_GPU") || std::getenv("__GLX_VENDOR_LIBRARY_NAME"))
+    if (std::getenv("FPCV_INTEGRATED_GPU") || std::getenv("__GLX_VENDOR_LIBRARY_NAME")
+        || std::getenv("__NV_PRIME_RENDER_OFFLOAD"))
         return;
     std::error_code ec;
     if (!std::filesystem::exists("/proc/driver/nvidia/version", ec))
         return;
-    setenv("__NV_PRIME_RENDER_OFFLOAD", "1", 0);
-    setenv("__GLX_VENDOR_LIBRARY_NAME", "nvidia", 0);
+
+    glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
+    GLFWwindow* probe = glfwCreateWindow(64, 64, "probe", nullptr, nullptr);
+    glfwDefaultWindowHints();
+    if (!probe)
+        return;
+    glfwMakeContextCurrent(probe);
+    auto getString = (const GLubyte* (*)(GLenum))glfwGetProcAddress("glGetString");
+    const char* renderer = getString ? (const char*)getString(GL_RENDERER) : nullptr;
+    bool onNvidia = renderer && std::strstr(renderer, "NVIDIA");
+    glfwMakeContextCurrent(nullptr);
+    glfwDestroyWindow(probe);
+    if (onNvidia || !renderer)
+        return;
+
+    std::cout << "OpenGL runs on " << renderer << ", restarting on the NVIDIA GPU"
+              << " (FPCV_INTEGRATED_GPU=1 to stay)" << std::endl;
+    glfwTerminate();
+    setenv("__NV_PRIME_RENDER_OFFLOAD", "1", 1);
+    setenv("__GLX_VENDOR_LIBRARY_NAME", "nvidia", 1);
+    execv("/proc/self/exe", argv);
+    // exec failed: continue on the integrated GPU
+    std::cerr << "Restart failed, staying on the integrated GPU" << std::endl;
+    unsetenv("__NV_PRIME_RENDER_OFFLOAD");
+    unsetenv("__GLX_VENDOR_LIBRARY_NAME");
+    glfwInit();
+#else
+    (void)argv;
 #endif
 }
 
@@ -59,10 +95,10 @@ int main(int argc, char* argv[])
         startupFiles.push_back(arg);
     }
 
-    preferDedicatedGpu();
     glfwSetErrorCallback(glfwErrorCallback);
     if (!glfwInit())
         return 1;
+    preferDedicatedGpu(argv);
     glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
     glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
     glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
