@@ -2,6 +2,10 @@
 #include <algorithm>
 #include <imgui.h>
 
+// Scale factor of the user interface (display scaling, e.g. 1.5 for 150 %); set in main.cpp.
+// Multiply fixed pixel sizes in the UI code with it.
+inline float& UiScale() { static float scale = 1.0f; return scale; }
+
 // Slider with -/+ buttons left and right; each click divides/multiplies the value by `factor`
 inline bool SliderFloatWithButtons(const char* label, float* v, float vMin, float vMax, float factor = 1.25f,
                                    const char* format = "%.3f", ImGuiSliderFlags flags = 0)

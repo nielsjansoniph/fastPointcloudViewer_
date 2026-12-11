@@ -47,6 +47,10 @@ bei ASCII-`.ply` und ungewöhnlichen Formaten, die PCL liest, als laufender Balk
 Laden abbrechen. Mehrere Dateien werden nacheinander geladen. Liegt die erste Wolke weit weg vom
 Ursprung (z. B. georeferenzierte E57-Dateien), setzt sich die Kamera in ihre Mitte.
 
+Das Menü passt sich der Anzeigeskalierung an (auch fraktionell, unter X11 aus `Xft.dpi`);
+abweichend per Umgebungsvariable, z. B. `FPCV_UI_SCALE=1.5`. Es startet oben links und bleibt
+immer ganz im Fenster.
+
 Auf Laptops mit zwei Grafikkarten (NVIDIA Optimus/PRIME) nutzt das Programm automatisch die
 NVIDIA-Karte – der Unterschied ist groß (102 Mio. Punkte: 2,4 statt 35 Bilder/s ohne LOD). Die
 Konsole zeigt beim Start `OpenGL renderer: …`. Mit `FPCV_INTEGRATED_GPU=1` bleibt es bei der

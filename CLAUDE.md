@@ -59,7 +59,7 @@ cmake --build build/linux -j
 
 | Datei | Inhalt |
 |---|---|
-| `main.cpp` | Kommandozeile, GLFW/glad/ImGui-Init, Hauptschleife (`viewer.frame()`, `afterRender()`, Swap) |
+| `main.cpp` | Kommandozeile, GLFW/glad/ImGui-Init, UI-Skalierung (`contentScale`/`applyUiScale`: Schrift DejaVu Sans bzw. Segoe UI, `ScaleAllSizes`; bei Änderung neu), Hauptschleife (`viewer.frame()`, `afterRender()`, Swap) |
 | `Viewer.*` | Anwendung: besitzt Kamera, Wolken, Shader-Tabelle, Achsen, Kamerafahrt, Modellrotation; Menü, Eingabe, Rendering |
 | `PointShaders.*` | **Tabelle aller Punkt-Shader**: Name, Shader-Dateien, Menü-Optionen, Uniforms. Neuer Shader = ein Eintrag in `createPointShaders()` |
 | `CameraPath.*` | Wegpunkte, Interpolation (0,1 m bzw. 2° pro Schritt), Replay, Videoaufnahme (OpenCV, MJPG). Aufnahme: 1 Schritt = 1 Videobild (25 Bilder/s); live: `replayPos += DeltaTime × 25`, Pose zwischen zwei Schritten interpoliert → gleiches Tempo wie im Video |
@@ -70,7 +70,7 @@ bei InvalidState 0; Farben nach `colorLimits`, Scans ohne Farbe weiß; ohne Farb
 | `Cloud.*` | GPU-Seite: lädt `CloudData` hoch (Positionen 12 Byte/Punkt Attribut 0, Farben 4 Byte/Punkt Attribut 1 nur bei `hasColor`), danach keine Punktdaten im RAM. `prepare(CloudView)`: Frustum-Culling der Chunk-Boxen (Ebenen aus `camMatrix * model`, Objektkoordinaten) und projizierte Größe². `pointsForDetail(d)`/`Draw(d, …)`: je Chunk `min(alle, d · Pixel²)` Punkte (Präfix), per `glMultiDrawArrays`; durch das Budget ausgedünnte Chunks in einem zweiten Aufruf mit größeren Punkten. Box, `shaderType` (Index in die Shader-Tabelle), `pointssize`, `point_color` |
 | `Shader.*` | Shader-Programm; löst `#include "datei.glsl"` in Shader-Dateien auf |
 | `VAO.*`, `VBO.*` | Dünne OpenGL-Wrapper |
-| `Paths.h`, `UiWidgets.h` | Laufzeitpfade; `SliderFloatWithButtons` (Regler mit −/+) |
+| `Paths.h`, `UiWidgets.h` | Laufzeitpfade; `SliderFloatWithButtons` (Regler mit −/+), `UiScale()` (feste Pixelmaße im UI damit multiplizieren) |
 
 ### Ablauf eines Frames (`Viewer::frame`, Reihenfolge ist wichtig)
 1. ImGui-Frame, Menü (`drawUi`), `pollLoading` (fertigen Lade-Job hochladen bzw. nächste Datei aus
@@ -124,6 +124,9 @@ bei InvalidState 0; Farben nach `colorLimits`, Scans ohne Farbe weiß; ohne Farb
   (Intel-Grafik deaktiviert, Dock mit 3 Monitoren, Stand 2026-12-10), bleibt das Fenster damit
   komplett schwarz. Windows: exportierte `NvOptimusEnablement`/`AmdPowerXpressRequestHighPerformance`.
   Konsole zeigt `OpenGL renderer: …`; `FPCV_INTEGRATED_GPU=1` schaltet das ab.
+- **Fraktionelle Skalierung (X11, GNOME, seit 2026-12-10, Xft.dpi 173 → 1,8)**: ohne Skalierung war das Menü winzig.
+  Feste Pixelmaße im UI immer mit `UiScale()` multiplizieren. Keine `imgui.ini` (`IniFilename = nullptr`):
+  die alte, eingecheckte Datei setzte das Menü halb aus dem Fenster.
 - Wolken weit weg vom Ursprung: ohne Kamerasprung (`pollLoading`, erste Wolke) bleibt alles schwarz
   (Projektion fern = 500 m).
 - Kein OpenGL im Lade-Thread; der GPU-Upload passiert in `Viewer::pollLoading` (Hauptthread).

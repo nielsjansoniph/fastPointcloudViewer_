@@ -1,5 +1,7 @@
 // Fast first person point cloud viewer – entry point: command line, window and ImGui setup, main loop.
 // The viewer itself is in Viewer.cpp.
+#include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
@@ -14,6 +16,7 @@
 #include <imgui_impl_opengl3.h>
 #include <nfd.h>
 
+#include "UiWidgets.h"
 #include "Viewer.h"
 
 #ifndef _WIN32
@@ -76,6 +79,49 @@ static void preferDedicatedGpu(char* argv[])
 #endif
 }
 
+// UI scale: display scaling of the monitor (GLFW content scale, on X11 from Xft.dpi),
+// overridable with the environment variable FPCV_UI_SCALE (e.g. 1.5)
+static float contentScale(GLFWwindow* window)
+{
+    if (const char* env = std::getenv("FPCV_UI_SCALE")){
+        float s = (float)std::atof(env);
+        if (s > 0.25f && s < 8.0f) return s;
+    }
+    float x = 1.0f, y = 1.0f;
+    glfwGetWindowContentScale(window, &x, &y);
+    return std::max(1.0f, std::round(std::max(x, y) * 4.0f) / 4.0f);   // steps of 0.25
+}
+
+// Rebuilds style and font for a UI scale; must be called outside an ImGui frame
+static void applyUiScale(float scale)
+{
+    UiScale() = scale;
+    ImGuiStyle& style = ImGui::GetStyle();
+    style = ImGuiStyle();
+    ImGui::StyleColorsDark();
+    style.ScaleAllSizes(scale);
+
+    ImGuiIO& io = ImGui::GetIO();
+    io.Fonts->Clear();
+#ifdef _WIN32
+    const char* fontFiles[] = {"C:\\Windows\\Fonts\\segoeui.ttf"};
+#else
+    const char* fontFiles[] = {"/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+                               "/usr/share/fonts/TTF/DejaVuSans.ttf"};
+#endif
+    ImFont* font = nullptr;
+    for (const char* file : fontFiles)
+        if (!font && std::filesystem::exists(file))
+            font = io.Fonts->AddFontFromFileTTF(file, std::round(15.0f * scale));
+    if (!font){   // built-in bitmap-style font
+        ImFontConfig config;
+        config.SizePixels = std::round(13.0f * scale);
+        io.Fonts->AddFontDefault(&config);
+    }
+    ImGui_ImplOpenGL3_DestroyFontsTexture();
+    ImGui_ImplOpenGL3_CreateFontsTexture();
+}
+
 static void glfwErrorCallback(int error, const char* description)
 {
     std::cerr << "GLFW Error " << error << ": " << description << std::endl;
@@ -102,6 +148,7 @@ int main(int argc, char* argv[])
     glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
     glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
     glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
+    glfwWindowHint(GLFW_SCALE_TO_MONITOR, GLFW_TRUE);   // window size follows display scaling
 
     GLFWwindow* window = glfwCreateWindow(1600, 900, "Fast first person point cloud viewer", nullptr, nullptr);
     if (window == nullptr){
@@ -117,9 +164,11 @@ int main(int argc, char* argv[])
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
     ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard | ImGuiConfigFlags_NavEnableGamepad;
-    ImGui::StyleColorsDark();
+    ImGui::GetIO().IniFilename = nullptr;   // no imgui.ini: menu layout depends on the UI scale
     ImGui_ImplGlfw_InitForOpenGL(window, true);
     ImGui_ImplOpenGL3_Init("#version 330");
+    float uiScale = contentScale(window);
+    applyUiScale(uiScale);
 
     NFD_Init();
 
@@ -130,6 +179,9 @@ int main(int argc, char* argv[])
 
         while (!glfwWindowShouldClose(window)){
             glfwPollEvents();
+            float scale = contentScale(window);   // changes when moved to another monitor (Windows)
+            if (scale != uiScale)
+                applyUiScale(uiScale = scale);
             viewer.frame();
             viewer.afterRender();   // video capture must happen before the swap
             glfwSwapBuffers(window);

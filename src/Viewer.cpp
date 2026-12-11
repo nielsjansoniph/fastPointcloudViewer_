@@ -144,7 +144,7 @@ void Viewer::drawLoadingUi()
     ImGui::Text("%s  (%.0f s)", p.stage.load(), seconds);
     float fraction = p.fraction.load();
     // negative fraction: ImGui shows an indeterminate (moving) bar
-    ImGui::ProgressBar(fraction >= 0.0f ? fraction : -(float)ImGui::GetTime(), ImVec2(400.0f, 0.0f));
+    ImGui::ProgressBar(fraction >= 0.0f ? fraction : -(float)ImGui::GetTime(), ImVec2(400.0f * UiScale(), 0.0f));
     if (!loadQueue.empty())
         ImGui::Text("%d more file(s) queued", (int)loadQueue.size());
     if (p.cancel.load())
@@ -189,7 +189,18 @@ void Viewer::frame()
 
 void Viewer::drawUi()
 {
+    // The menu starts top left and is kept inside the window (also after resizing it)
+    ImGuiIO& io = ImGui::GetIO();
+    float s = UiScale();
+    ImGui::SetNextWindowPos(ImVec2(10 * s, 10 * s), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSize(ImVec2(440 * s, io.DisplaySize.y * 0.8f), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSizeConstraints(ImVec2(0, 0), io.DisplaySize);
     ImGui::Begin("Viewer settings");
+    ImVec2 pos = ImGui::GetWindowPos(), size = ImGui::GetWindowSize();
+    ImVec2 inside(std::clamp(pos.x, 0.0f, std::max(0.0f, io.DisplaySize.x - size.x)),
+                  std::clamp(pos.y, 0.0f, std::max(0.0f, io.DisplaySize.y - size.y)));
+    if (inside.x != pos.x || inside.y != pos.y)
+        ImGui::SetWindowPos(inside);
     SliderFloatWithButtons("Near", &camera.nearDist, 0.0f, 1.0f);
     SliderFloatWithButtons("Far", &camera.farDist, 0.0f, 100.0f);
     SliderFloatWithButtons("Speed (m/s)", &camera.speed, 0.0f, 50.0f, 1.25f, "%.2f", ImGuiSliderFlags_Logarithmic);
@@ -208,7 +219,6 @@ void Viewer::drawUi()
         ImGui::PopID();
     }
 
-    ImGuiIO& io = ImGui::GetIO();
     ImGui::Text("Application average %.3f ms/frame (%.1f FPS)", 1000.0f / io.Framerate, io.Framerate);
     path.drawUi(camera);
     ImGui::End();
@@ -228,7 +238,7 @@ void Viewer::drawOrientationUi()
         axis[a] = 1.0f;
         float angle = 0.0f;
         ImGui::Text("Rotate around %s", axisNames[a]);
-        ImGui::SameLine(130);
+        ImGui::SameLine(130 * UiScale());
         if (ImGui::Button("-90")) angle = -90.0f;
         ImGui::SameLine();
         if (ImGui::Button("+90")) angle = 90.0f;
@@ -276,7 +286,7 @@ void Viewer::drawCloudUi(Cloud& cloud)
     ImGui::SliderFloat("PointSize", &cloud.pointssize, 1, 20);
     for (int s = 0; s < (int)pointShaders.size(); s++){
         if (s % 2 == 1)
-            ImGui::SameLine(180);
+            ImGui::SameLine(180 * UiScale());
         ImGui::RadioButton(pointShaders[s].name.c_str(), &cloud.shaderType, s);
     }
     cloud.shaderType = std::clamp(cloud.shaderType, 0, (int)pointShaders.size() - 1);
