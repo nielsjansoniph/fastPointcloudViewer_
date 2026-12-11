@@ -1,6 +1,6 @@
 # Fast Point Cloud Viewer (fpcv)
 
-Schneller First-Person-Viewer für große Punktwolken (`.ply`, `.pcd`, Eckpunkte aus `.obj`) auf Basis von OpenGL 3.3,
+Schneller First-Person-Viewer für große Punktwolken (`.ply`, `.pcd`, `.e57`, Eckpunkte aus `.obj`) auf Basis von OpenGL 3.3,
 Dear ImGui und PCL. Mit verschiedenen Darstellungs-Shadern, frei drehbarer Modellausrichtung
 und Kamerafahrten, die als Video aufgenommen werden können.
 
@@ -14,10 +14,10 @@ Benötigte Pakete (einmalig):
 sudo apt install build-essential cmake git pkg-config \
     libpcl-dev libopencv-dev libglm-dev \
     libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev \
-    libwayland-dev libxkbcommon-dev libgl-dev libdbus-1-dev python3
+    libwayland-dev libxkbcommon-dev libgl-dev libdbus-1-dev libxerces-c-dev python3
 ```
 
-GLFW, glad, Dear ImGui und nativefiledialog-extended lädt CMake beim ersten Konfigurieren selbst herunter.
+GLFW, glad, Dear ImGui, nativefiledialog-extended und libE57Format lädt CMake beim ersten Konfigurieren selbst herunter.
 
 ```bash
 cmake -S . -B build/linux -DCMAKE_BUILD_TYPE=Release
@@ -26,7 +26,7 @@ cmake --build build/linux -j
 
 ### Windows
 
-Abhängigkeiten über vcpkg (pcl, opencv, glad, glfw3, imgui, nfd), dann mit
+Abhängigkeiten über vcpkg (pcl, opencv, glad, glfw3, imgui, nfd, libe57format), dann mit
 CMake bauen, z. B. in VS Code. Ausgabe nach `build/Debug`.
 
 ## Starten
@@ -38,12 +38,14 @@ einkompilierten Projektpfad (`shaders/`, abweichend per Umgebungsvariable `FPCV_
 ./build/linux/fpcv                           # leer starten, Wolken über „Load“ laden
 ./build/linux/fpcv scan.ply andere.pcd       # Wolken direkt beim Start laden
 ./build/linux/fpcv modell.obj                # bei .obj nur die Eckpunkte (mit Farben), automatisch von Y-oben auf Z-oben gedreht
+./build/linux/fpcv scan.e57                  # alle Scans mit ihrer Position; Farben, sonst Intensität als Grauwert
 ./build/linux/fpcv --help
 ```
 
 Große Dateien werden im Hintergrund geladen; ein Fenster zeigt den Fortschritt (in Prozent; nur
 bei ASCII-`.ply` und ungewöhnlichen Formaten, die PCL liest, als laufender Balken) und kann das
-Laden abbrechen. Mehrere Dateien werden nacheinander geladen.
+Laden abbrechen. Mehrere Dateien werden nacheinander geladen. Liegt die erste Wolke weit weg vom
+Ursprung (z. B. georeferenzierte E57-Dateien), setzt sich die Kamera in ihre Mitte.
 
 Auf Laptops mit zwei Grafikkarten (NVIDIA Optimus/PRIME) nutzt das Programm automatisch die
 NVIDIA-Karte – der Unterschied ist groß (102 Mio. Punkte: 2,4 statt 35 Bilder/s ohne LOD). Die

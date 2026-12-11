@@ -14,6 +14,9 @@
 #include <thread>
 #include <type_traits>
 
+#include <E57SimpleReader.h>
+#include <glm/gtc/quaternion.hpp>
+
 #include <pcl/PCLPointCloud2.h>
 #include <pcl/conversions.h>
 #include <pcl/io/pcd_io.h>
@@ -695,6 +698,98 @@ private:
     }
 };
 
+// ---------------------------------------------------------------- E57 (libE57Format)
+
+// Maps a value from [lo, hi] to 0..255; limits missing in the file (hi <= lo) mean 0..255
+inline std::uint8_t e57Byte(double v, double lo, double hi)
+{
+    if (hi <= lo) { lo = 0.0; hi = 255.0; }
+    return (std::uint8_t)std::clamp((v - lo) / (hi - lo) * 255.0 + 0.5, 0.0, 255.0);
+}
+
+// Reads all scans of an E57 file, cartesian or spherical, each moved by its pose.
+// Colors: from colorRed/Green/Blue if any scan has them (scans without get white),
+// otherwise gray values from the intensity, if present.
+void readE57(const std::string& filename, CloudData& d, LoadProgress& progress)
+{
+    e57::Reader reader(filename, {});
+    if (!reader.IsOpen())
+        throw std::runtime_error("cannot open " + filename);
+
+    std::int64_t scanCount = reader.GetData3DCount();
+    std::vector<e57::Data3D> headers((std::size_t)scanCount);
+    std::size_t total = 0;
+    bool anyColor = false, anyIntensity = false;
+    for (std::int64_t i = 0; i < scanCount; ++i){
+        reader.ReadData3D(i, headers[i]);
+        total += (std::size_t)headers[i].pointCount;
+        anyColor |= headers[i].pointFields.colorRedField;
+        anyIntensity |= headers[i].pointFields.intensityField;
+    }
+    bool useIntensity = !anyColor && anyIntensity;
+    d.positions.reserve(total);
+    if (anyColor || useIntensity) d.colors.reserve(total);
+
+    constexpr std::size_t kBlock = 1 << 20;
+    std::size_t done = 0;
+    for (std::int64_t i = 0; i < scanCount; ++i){
+        e57::Data3D header = headers[i];
+        const auto& f = header.pointFields;
+        bool cartesian = f.cartesianXField;
+        if (!cartesian && !f.sphericalRangeField)
+            continue;   // no coordinates in this scan
+        header.pointCount = std::min<std::int64_t>(header.pointCount, kBlock);   // buffer size
+        if (header.pointCount == 0)
+            continue;
+        e57::Data3DPointsDouble buf(header);
+        e57::CompressedVectorReader cv = reader.SetUpData3DPointsData(i, (std::size_t)header.pointCount, buf);
+
+        const auto& q = headers[i].pose.rotation;
+        const auto& tr = headers[i].pose.translation;
+        glm::dmat3 rot = glm::mat3_cast(glm::dquat(q.w, q.x, q.y, q.z));
+        glm::dvec3 shift(tr.x, tr.y, tr.z);
+        const auto& cl = headers[i].colorLimits;
+        const auto& il = headers[i].intensityLimits;
+        bool color = f.colorRedField && f.colorGreenField && f.colorBlueField;
+
+        unsigned n;
+        while ((n = cv.read()) > 0){
+            for (unsigned k = 0; k < n; ++k){
+                glm::dvec3 p;
+                if (cartesian){
+                    if (f.cartesianInvalidStateField && buf.cartesianInvalidState[k] != 0) continue;
+                    p = glm::dvec3(buf.cartesianX[k], buf.cartesianY[k], buf.cartesianZ[k]);
+                }
+                else{
+                    if (f.sphericalInvalidStateField && buf.sphericalInvalidState[k] != 0) continue;
+                    double r = buf.sphericalRange[k], az = buf.sphericalAzimuth[k], el = buf.sphericalElevation[k];
+                    p = glm::dvec3(r * std::cos(el) * std::cos(az), r * std::cos(el) * std::sin(az), r * std::sin(el));
+                }
+                glm::vec3 w(rot * p + shift);
+                if (!std::isfinite(w.x) || !std::isfinite(w.y) || !std::isfinite(w.z)) continue;
+                addPoint(d, w);
+                if (anyColor){
+                    if (color && !(f.isColorInvalidField && buf.isColorInvalid[k] != 0))
+                        d.colors.push_back({e57Byte(buf.colorRed[k], cl.colorRedMinimum, cl.colorRedMaximum),
+                                            e57Byte(buf.colorGreen[k], cl.colorGreenMinimum, cl.colorGreenMaximum),
+                                            e57Byte(buf.colorBlue[k], cl.colorBlueMinimum, cl.colorBlueMaximum), 255});
+                    else
+                        d.colors.push_back({255, 255, 255, 255});
+                }
+                else if (useIntensity){
+                    std::uint8_t g = f.intensityField
+                        ? e57Byte(buf.intensity[k], il.intensityMinimum, il.intensityMaximum) : 255;
+                    d.colors.push_back({g, g, g, 255});
+                }
+            }
+            done += n;
+            progress.fraction = total > 0 ? (float)done / (float)total : -1.0f;
+            checkCancel(progress);
+        }
+        cv.close();
+    }
+}
+
 } // namespace
 
 CloudData loadCloudData(const std::string& filename, LoadProgress& progress)
@@ -709,6 +804,8 @@ CloudData loadCloudData(const std::string& filename, LoadProgress& progress)
     progress.fraction = 0.0f;
     if (ext == ".obj")
         readObj(filename, d, progress);
+    else if (ext == ".e57")
+        readE57(filename, d, progress);
     else if (ext == ".ply" || ext == ".pcd"){
         bool done = ext == ".ply" ? readPlyBinary(filename, d, progress) : readPcd(filename, d, progress);
         if (!done){

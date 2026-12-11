@@ -12,11 +12,13 @@ if(WIN32)
     find_package(glfw3 CONFIG REQUIRED)
     find_package(imgui CONFIG REQUIRED)
     find_package(nfd CONFIG REQUIRED)
+    find_package(E57Format CONFIG REQUIRED)   # vcpkg port libe57format
     set(FPCV_GUI_LIBS
-        glad::glad glfw imgui::imgui nfd::nfd)
+        glad::glad glfw imgui::imgui nfd::nfd E57Format)
 else()
     # Linux (e.g. Ubuntu 22.04): PCL, OpenCV, glm from apt;
-    # GLFW, glad, Dear ImGui and nativefiledialog-extended are fetched here.
+    # GLFW, glad, Dear ImGui, nativefiledialog-extended and libE57Format are fetched
+    # here; libE57Format needs Xerces-C (apt: libxerces-c-dev).
     include(FetchContent)
 
     set(GLFW_BUILD_DOCS OFF CACHE BOOL "" FORCE)
@@ -25,12 +27,16 @@ else()
     set(GLAD_PROFILE "core" CACHE STRING "" FORCE)
     set(GLAD_API "gl=3.3" CACHE STRING "" FORCE)
     set(NFD_PORTAL ON CACHE BOOL "Use xdg-desktop-portal instead of GTK" FORCE)
+    set(E57_BUILD_TEST OFF CACHE BOOL "" FORCE)
+    set(E57_BUILD_SHARED OFF CACHE BOOL "" FORCE)
+    set(E57_ENABLE_DIAGNOSTIC_OUTPUT OFF CACHE BOOL "" FORCE)
 
     FetchContent_Declare(glfw  GIT_REPOSITORY https://github.com/glfw/glfw.git GIT_TAG 3.4)
     FetchContent_Declare(glad  GIT_REPOSITORY https://github.com/Dav1dde/glad.git GIT_TAG v0.1.36)
     FetchContent_Declare(nfd   GIT_REPOSITORY https://github.com/btzy/nativefiledialog-extended.git GIT_TAG v1.2.1)
     FetchContent_Declare(imgui GIT_REPOSITORY https://github.com/ocornut/imgui.git GIT_TAG v1.91.5)
-    FetchContent_MakeAvailable(glfw glad nfd)
+    FetchContent_Declare(e57   GIT_REPOSITORY https://github.com/asmaloney/libE57Format.git GIT_TAG v3.5.0)
+    FetchContent_MakeAvailable(glfw glad nfd e57)
 
     FetchContent_GetProperties(imgui)
     if(NOT imgui_POPULATED)
@@ -47,7 +53,7 @@ else()
     target_link_libraries(imgui PUBLIC glfw)
 
     find_package(OpenGL REQUIRED)
-    set(FPCV_GUI_LIBS glad glfw imgui nfd OpenGL::GL ${CMAKE_DL_LIBS})
+    set(FPCV_GUI_LIBS glad glfw imgui nfd E57Format OpenGL::GL ${CMAKE_DL_LIBS})
 endif()
 
 add_executable(fpcv

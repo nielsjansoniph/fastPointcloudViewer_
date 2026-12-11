@@ -1,6 +1,6 @@
 # CLAUDE.md – Einarbeitung für Agenten
 
-Fast Point Cloud Viewer (`fpcv`): C++17/OpenGL-3.3-Viewer für große Punktwolken (.ply/.pcd/.obj)
+Fast Point Cloud Viewer (`fpcv`): C++17/OpenGL-3.3-Viewer für große Punktwolken (.ply/.pcd/.obj/.e57)
 mit First-Person-Navigation, mehreren Darstellungs-Shadern und Kamerafahrten mit Videoaufnahme.
 Bedienung und Nutzersicht: siehe `README.md`.
 
@@ -27,6 +27,8 @@ cmake --build build/linux -j
   - PCD-Leser gegen PCL prüfen: Testprogramm, das `src/CloudLoader.cpp` mit PCL linkt, Dateien in
     allen drei DATA-Arten per `pcl::io::savePCDFile*` erzeugt und Punkte/Farben sortiert vergleicht
     (Reihenfolge ändert sich durch die Chunks)
+  - `Riegl_BMW-Werk_Regensburg_e57_blurred.e57` – dieselben 350 Mio. Punkte als E57 (9,8 GB, ~31 s),
+    liegt bei x≈1150, y≈270 m (die `.ply` ist in CloudCompare verschoben)
   - SLAM-Ergebnis des Nutzers (Open3D, x/y/z als `double`, Farben, 1,66 Mio., Z oben):
     `"/home/niels/drone slam/data/slam/20261130_2038_hall_obstacles/run_fastlivo_vox025_pcd/hall_obstacles_fastlivo_2cm.ply"`
     (Leerzeichen im Pfad: in Anführungszeichen)
@@ -46,9 +48,10 @@ cmake --build build/linux -j
 
 ## Abhängigkeiten
 
-- **Linux**: PCL 1.12, OpenCV 4.5, glm aus apt. GLFW 3.4, glad 0.1.36, Dear ImGui 1.91.5 und
-  nativefiledialog-extended 1.2.1 (Portal-Backend, kein GTK) holt CMake per `FetchContent`.
-- **Windows**: vcpkg (pcl, opencv, glad, glfw3, imgui, nfd), `if(WIN32)`-Zweig in `CMakeLists.txt`.
+- **Linux**: PCL 1.12, OpenCV 4.5, glm aus apt. GLFW 3.4, glad 0.1.36, Dear ImGui 1.91.5,
+  nativefiledialog-extended 1.2.1 (Portal-Backend, kein GTK) und libE57Format 3.5.0 (braucht
+  `libxerces-c-dev`) holt CMake per `FetchContent`.
+- **Windows**: vcpkg (pcl, opencv, glad, glfw3, imgui, nfd, libe57format), `if(WIN32)`-Zweig in `CMakeLists.txt`.
   Beide Zweige erhalten; Code und Shader müssen mit MSVC *und* GCC/Mesa funktionieren.
   Der Windows-Build wird hier nicht getestet.
 
@@ -62,7 +65,8 @@ cmake --build build/linux -j
 | `CameraPath.*` | Wegpunkte, Interpolation (0,1 m bzw. 2° pro Schritt), Replay, Videoaufnahme (OpenCV, MJPG). Aufnahme: 1 Schritt = 1 Videobild (25 Bilder/s); live: `replayPos += DeltaTime × 25`, Pose zwischen zwei Schritten interpoliert → gleiches Tempo wie im Video |
 | `Axes.*` | Koordinatenkreuz + Beschriftung (ImGui-ForegroundDrawList) |
 | `Camera.*` | Position/Orientierung, **Z ist oben**, WASD/RF in m/s × Frame-Zeit, Maus-/Pfeiltastenrotation, setzt gemeinsame Uniforms (`Camera::Matrix`) |
-| `CloudLoader.*` | **Ohne OpenGL, läuft im Lade-Thread.** `loadCloudData` → `CloudData` (Positionen, Farben, Box, Chunks), meldet Fortschritt über `LoadProgress` (atomics: `fraction` < 0 = unbekannt, `stage`, `cancel` → wirft `LoadCancelled`). Leser: eigener für binäre Little-Endian-PLY (`readPlyBinary`, x/y/z float/double, red/green/blue; gibt `false` zurück bei ASCII, Big Endian, gepacktem `rgb`, Listen vor den Vertices → PCL); eigener für PCD (`readPcd`: `ascii`, `binary`, `binary_compressed` mit LZF (`lzfDecompress`, Felder spaltenweise), x/y/z float/double, gepacktes `rgb`/`rgba` (0xAARRGGBB; in ASCII als Ganzzahl oder Float-Bits); sonst `false` → PCL); `.obj` (`readObj`, nur `v x y z [r g b]`, Farben 0..1 oder 0..255, `from_chars`, dreht Y-oben → Z-oben: (x, y, z) → (x, −z, y)); sonst PCL (`PCLPointCloud2` → `PointXYZRGBA`/`PointXYZ`, ohne Fortschritt). Danach `ChunkBuilder`: Octree **in place** (Hoare-Partition über Positionen + Farben), Teilung an der Mitte der *tatsächlichen* Box jedes Knotens (Ausreißer), Blätter ≤ 65 536 Punkte (`kMaxChunkPoints`), nicht teilbare (identische Punkte) werden in Stücke geschnitten; obere 2 Ebenen parallel (`std::async`); jedes Blatt wird **gemischt** → jedes Präfix ist eine gleichmäßige Stichprobe (LOD) |
+| `CloudLoader.*` | **Ohne OpenGL, läuft im Lade-Thread.** `loadCloudData` → `CloudData` (Positionen, Farben, Box, Chunks), meldet Fortschritt über `LoadProgress` (atomics: `fraction` < 0 = unbekannt, `stage`, `cancel` → wirft `LoadCancelled`). Leser: eigener für binäre Little-Endian-PLY (`readPlyBinary`, x/y/z float/double, red/green/blue; gibt `false` zurück bei ASCII, Big Endian, gepacktem `rgb`, Listen vor den Vertices → PCL); eigener für PCD (`readPcd`: `ascii`, `binary`, `binary_compressed` mit LZF (`lzfDecompress`, Felder spaltenweise), x/y/z float/double, gepacktes `rgb`/`rgba` (0xAARRGGBB; in ASCII als Ganzzahl oder Float-Bits); sonst `false` → PCL); `.obj` (`readObj`, nur `v x y z [r g b]`, Farben 0..1 oder 0..255, `from_chars`, dreht Y-oben → Z-oben: (x, y, z) → (x, −z, y)); `.e57` (`readE57`, libE57Format: alle Scans, kartesisch oder sphärisch, mit Pose transformiert, gültig nur
+bei InvalidState 0; Farben nach `colorLimits`, Scans ohne Farbe weiß; ohne Farben Intensität als Grau); sonst PCL (`PCLPointCloud2` → `PointXYZRGBA`/`PointXYZ`, ohne Fortschritt). Danach `ChunkBuilder`: Octree **in place** (Hoare-Partition über Positionen + Farben), Teilung an der Mitte der *tatsächlichen* Box jedes Knotens (Ausreißer), Blätter ≤ 65 536 Punkte (`kMaxChunkPoints`), nicht teilbare (identische Punkte) werden in Stücke geschnitten; obere 2 Ebenen parallel (`std::async`); jedes Blatt wird **gemischt** → jedes Präfix ist eine gleichmäßige Stichprobe (LOD) |
 | `Cloud.*` | GPU-Seite: lädt `CloudData` hoch (Positionen 12 Byte/Punkt Attribut 0, Farben 4 Byte/Punkt Attribut 1 nur bei `hasColor`), danach keine Punktdaten im RAM. `prepare(CloudView)`: Frustum-Culling der Chunk-Boxen (Ebenen aus `camMatrix * model`, Objektkoordinaten) und projizierte Größe². `pointsForDetail(d)`/`Draw(d, …)`: je Chunk `min(alle, d · Pixel²)` Punkte (Präfix), per `glMultiDrawArrays`; durch das Budget ausgedünnte Chunks in einem zweiten Aufruf mit größeren Punkten. Box, `shaderType` (Index in die Shader-Tabelle), `pointssize`, `point_color` |
 | `Shader.*` | Shader-Programm; löst `#include "datei.glsl"` in Shader-Dateien auf |
 | `VAO.*`, `VBO.*` | Dünne OpenGL-Wrapper |
@@ -120,6 +124,8 @@ cmake --build build/linux -j
   (Intel-Grafik deaktiviert, Dock mit 3 Monitoren, Stand 2026-12-10), bleibt das Fenster damit
   komplett schwarz. Windows: exportierte `NvOptimusEnablement`/`AmdPowerXpressRequestHighPerformance`.
   Konsole zeigt `OpenGL renderer: …`; `FPCV_INTEGRATED_GPU=1` schaltet das ab.
+- Wolken weit weg vom Ursprung: ohne Kamerasprung (`pollLoading`, erste Wolke) bleibt alles schwarz
+  (Projektion fern = 500 m).
 - Kein OpenGL im Lade-Thread; der GPU-Upload passiert in `Viewer::pollLoading` (Hauptthread).
 - Bildrate direkt nach dem Laden großer Wolken ist einige Sekunden lang niedrig – für Messungen abwarten.
 - Messwerte LOD (RTX 4080, 1600×900, Budget 30 Mio.): 102 Mio. Punkte Übersicht 162 statt 26

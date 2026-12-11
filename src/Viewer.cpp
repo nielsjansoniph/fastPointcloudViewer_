@@ -63,8 +63,8 @@ bool Viewer::loadCloud(const std::string& path)
         std::cerr << "File not found: " << path << std::endl;
         return false;
     }
-    if (ext != ".ply" && ext != ".pcd" && ext != ".obj"){
-        std::cerr << "Unsupported file type (only .ply, .pcd and .obj): " << path << std::endl;
+    if (ext != ".ply" && ext != ".pcd" && ext != ".obj" && ext != ".e57"){
+        std::cerr << "Unsupported file type (only .ply, .pcd, .obj and .e57): " << path << std::endl;
         return false;
     }
     loadQueue.push_back(path);
@@ -87,8 +87,22 @@ void Viewer::pollLoading()
             clouds.emplace_back(job.path, std::move(job.data));
             Cloud& cloud = clouds.back();
             cloud.shaderType = cloud.hasColor ? kColorPointShader : kDefaultPointShader;
+            // Clouds far from the origin (e.g. georeferenced E57): move the camera into the
+            // first one, otherwise nothing is visible at the start
+            if (clouds.size() == 1){
+                glm::vec3 lo = glm::vec3(modelMatrix * glm::vec4(cloud.min, 1.0f));
+                glm::vec3 hi = glm::vec3(modelMatrix * glm::vec4(cloud.max, 1.0f));
+                glm::vec3 margin = 0.1f * (glm::max(lo, hi) - glm::min(lo, hi));
+                glm::vec3 p = camera.Position;
+                if (glm::any(glm::lessThan(p, glm::min(lo, hi) - margin)) || glm::any(glm::greaterThan(p, glm::max(lo, hi) + margin))){
+                    camera.Position = 0.5f * (lo + hi);
+                    std::cout << "Camera moved into the cloud" << std::endl;
+                }
+            }
             std::cout << "Loaded " << cloud.numPoints << " points" << (cloud.hasColor ? " with colors" : "")
-                      << " in " << chunks << " chunks, " << seconds << " s" << std::endl;
+                      << " in " << chunks << " chunks, " << seconds << " s, box ("
+                      << cloud.min.x << ", " << cloud.min.y << ", " << cloud.min.z << ") - ("
+                      << cloud.max.x << ", " << cloud.max.y << ", " << cloud.max.z << ")" << std::endl;
         }
         loadJob.reset();
     }
@@ -273,7 +287,7 @@ void Viewer::drawCloudUi(Cloud& cloud)
 void Viewer::openLoadDialog()
 {
     nfdu8char_t* outPath = nullptr;
-    nfdu8filteritem_t filters[1] = {{"point cloud", "pcd,ply,obj"}};
+    nfdu8filteritem_t filters[1] = {{"point cloud", "pcd,ply,obj,e57"}};
     nfdopendialogu8args_t args = {0};
     args.filterList = filters;
     args.filterCount = 1;
